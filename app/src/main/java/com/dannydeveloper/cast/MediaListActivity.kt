@@ -22,6 +22,7 @@ class MediaListActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_media_list)
 
+        CastSessionManager.ensureServerStarted(this, lifecycleScope)
         mediaScanner = MediaScanner(this)
         tvTitle = findViewById(R.id.tvMediaTitle)
         recyclerView = findViewById(R.id.rvMediaList)
@@ -37,28 +38,34 @@ class MediaListActivity : AppCompatActivity() {
                 CATEGORY_VIDEOS -> {
                     tvTitle.text = getString(R.string.btn_videos)
                     val items = mediaScanner.getAllVideos().map {
-                        RowData(it.title, it.folderName, it.uri.toString())
+                        RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "video/mp4")
                     }
                     bindRows(items)
                 }
                 CATEGORY_PHOTOS -> {
                     tvTitle.text = getString(R.string.btn_photos)
                     val items = mediaScanner.getAllPhotos().map {
-                        RowData(it.title, it.folderName, it.uri.toString())
+                        RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "image/jpeg")
                     }
                     bindRows(items)
                 }
                 CATEGORY_AUDIO -> {
                     tvTitle.text = getString(R.string.btn_audio)
                     val items = mediaScanner.getAllAudio().map {
-                        RowData(it.title, it.folderName, it.uri.toString())
+                        RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "audio/mpeg")
                     }
                     bindRows(items)
                 }
                 CATEGORY_GALLERY -> {
                     tvTitle.text = getString(R.string.btn_gallery)
                     val items = mediaScanner.getGalleryFolders().map { folder ->
-                        RowData(folder.name, "${folder.count} فائلیں", folder.coverUri?.toString() ?: "")
+                        val first = folder.items.firstOrNull()
+                        RowData(
+                            folder.name,
+                            "${folder.count} فائلیں",
+                            first?.uri?.toString() ?: "",
+                            first?.mimeType ?: "image/jpeg"
+                        )
                     }
                     bindRows(items)
                 }
@@ -68,14 +75,36 @@ class MediaListActivity : AppCompatActivity() {
 
     private fun bindRows(rows: List<RowData>) {
         recyclerView.adapter = MediaRowAdapter(rows) { row ->
-            Toast.makeText(this, "منتخب شدہ: ${row.title}", Toast.LENGTH_SHORT).show()
+            if (row.uriString.isBlank()) {
+                Toast.makeText(this, "اس فولڈر میں کوئی فائل موجود نہیں", Toast.LENGTH_SHORT).show()
+                return@MediaRowAdapter
+            }
+            lifecycleScope.launch {
+                val result = CastSessionManager.castItem(
+                    context = this@MediaListActivity,
+                    scope = lifecycleScope,
+                    title = row.title,
+                    uriString = row.uriString,
+                    mimeType = row.mimeType
+                )
+                result.onSuccess { msg ->
+                    Toast.makeText(this@MediaListActivity, msg, Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        this@MediaListActivity,
+                        err.message ?: "کاسٹنگ میں مسئلہ پیش آیا",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
     private data class RowData(
         val title: String,
         val subtitle: String,
-        val uriString: String
+        val uriString: String,
+        val mimeType: String
     )
 
     private class MediaRowAdapter(
