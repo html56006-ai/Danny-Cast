@@ -4,15 +4,31 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CoroutineScope
 
+data class CastQueueItem(
+    val title: String,
+    val uriString: String,
+    val mimeType: String
+)
+
 object CastSessionManager {
 
     private var mediaServer: LocalMediaServer? = null
-    private val discovery = DlnaDiscoveryPlaceholderHolder
     private val castController = DlnaCastController()
 
     @Volatile
     var selectedDevice: CastDevice? = null
         private set
+
+    @Volatile
+    var currentItem: CastQueueItem? = null
+        private set
+
+    @Volatile
+    var isPaused: Boolean = false
+        private set
+
+    private var queue: List<CastQueueItem> = emptyList()
+    private var currentIndex: Int = -1
 
     fun ensureServerStarted(context: Context, scope: CoroutineScope) {
         if (mediaServer == null) {
@@ -29,6 +45,11 @@ object CastSessionManager {
         return DlnaDiscovery(context.applicationContext).discoverDevices(timeoutMs)
     }
 
+    fun setQueue(items: List<CastQueueItem>, startIndex: Int) {
+        queue = items
+        currentIndex = startIndex
+    }
+
     suspend fun castItem(
         context: Context,
         scope: CoroutineScope,
@@ -37,28 +58,61 @@ object CastSessionManager {
         mimeType: String?
     ): Result<String> {
         val device = selectedDevice
-            ?: return Result.failure(IllegalStateException("پہلے ٹاپ کاسٹ بٹن سے اسمارٹ ٹی وی منتخب کریں"))
+            ?: return Result.failure(IllegalStateException("Select a Smart TV from the top cast icon first"))
 
         ensureServerStarted(context, scope)
+        val safeMime = mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4"
         val parsedUri = Uri.parse(uriString)
-        mediaServer?.updateMedia(parsedUri, mimeType)
+        mediaServer?.updateMedia(parsedUri, safeMime)
 
         val streamUrl = mediaServer?.getStreamUrl()
-            ?: return Result.failure(IllegalStateException("وائی فائی IP ایڈریس نہیں ملا، وائی فائی چیک کریں"))
+            ?: return Result.failure(IllegalStateException("No local Wi-Fi IP found"))
 
         val castResult = castController.castMedia(
             device = device,
             mediaUrl = streamUrl,
             title = title,
-            mimeType = mimeType
+            mimeType = safeMime
         )
 
         return if (castResult.isSuccess) {
-            Result.success("${device.name} پر پلے ہو رہا ہے")
+            currentItem = CastQueueItem(title, uriString, safeMime)
+            isPaused = false
+            Result.success("Casting to ${device.name}")
         } else {
-            Result.failure(castResult.exceptionOrNull() ?: IllegalStateException("کاسٹنگ ناکام رہی"))
+            Result.failure(castResult.exceptionOrNull() ?: IllegalStateException("Cast failed"))
         }
     }
 
-    private object DlnaDiscoveryPlaceholderHolder
+    suspend fun togglePauseResume(): Result<Boolean> {
+        val device = selectedDevice
+            ?: return Result.failure(IllegalStateException("No TV connected"))
+        return if (!isPaused) {
+            val res = castController.pausePlayback(device)
+            if (res.isSuccess) {
+                isPaused = true
+                Result.success(true)
+            } else {
+                Result.failure(res.exceptionOrNull() ?: IllegalStateException("Pause failed"))
+            }
+        } else {
+            val res = castController.resumePlayback(device)
+            if (res.isSuccess) {
+                isPaused = false
+                Result.success(false)
+            } else {
+                Result.failure(res.exceptionOrNull() ?: IllegalStateException("Resume failed"))
+            }
+        }
+    }
+
+    suspend fun skipNext(context: Context, scope: CoroutineScope): Result<String> {
+        if (queue.isEmpty()) {
+            return Result.failure(IllegalStateException("No next media in queue"))
+        }
+        val nextIndex = (currentIndex + 1) % queue.size
+        currentIndex = nextIndex
+        val nextItem = queue[nextIndex]
+        return castItem(context, scope, nextItem.title, nextItem.uriString, nextItem.mimeType)
+    }
 }
