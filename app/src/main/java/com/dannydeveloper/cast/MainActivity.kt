@@ -9,8 +9,11 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -32,8 +35,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        CastSessionManager.ensureServerStarted(this, lifecycleScope)
+
         findViewById<ImageButton>(R.id.btnCastTop).setOnClickListener {
-            showToast("ٹی وی ڈیوائسز تلاش کی جا رہی ہیں...")
+            openDevicePicker()
         }
 
         findViewById<LinearLayout>(R.id.cardVideos).setOnClickListener {
@@ -50,6 +55,28 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<LinearLayout>(R.id.cardGallery).setOnClickListener {
             runWithMediaPermission { openCategory(MediaListActivity.CATEGORY_GALLERY) }
+        }
+    }
+
+    private fun openDevicePicker() {
+        showToast("اسمارٹ ٹی ویز تلاش کیے جا رہے ہیں...")
+        lifecycleScope.launch {
+            val devices = CastSessionManager.discoverDevices(this@MainActivity)
+            if (devices.isEmpty()) {
+                showToast("وائی فائی پر کوئی اسمارٹ ٹی وی نہیں ملا")
+                return@launch
+            }
+
+            val labels = devices.map { "${it.name} (${it.hostIp})" }.toTypedArray()
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("اسمارٹ ٹی وی منتخب کریں")
+                .setItems(labels) { _, which ->
+                    val chosen = devices[which]
+                    CastSessionManager.selectDevice(chosen)
+                    showToast("منتخب شدہ: ${chosen.name}")
+                }
+                .setNegativeButton("بند کریں", null)
+                .show()
         }
     }
 
