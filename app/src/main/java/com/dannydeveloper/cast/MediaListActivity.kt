@@ -62,7 +62,7 @@ class MediaListActivity : AppCompatActivity() {
                         val first = folder.items.firstOrNull()
                         RowData(
                             folder.name,
-                            "${folder.count} فائلیں",
+                            "${folder.count} items",
                             first?.uri?.toString() ?: "",
                             first?.mimeType ?: "image/jpeg"
                         )
@@ -74,11 +74,16 @@ class MediaListActivity : AppCompatActivity() {
     }
 
     private fun bindRows(rows: List<RowData>) {
+        val queueItems = rows.filter { it.uriString.isNotBlank() }.map {
+            CastQueueItem(it.title, it.uriString, it.mimeType)
+        }
         recyclerView.adapter = MediaRowAdapter(rows) { row ->
             if (row.uriString.isBlank()) {
-                Toast.makeText(this, "اس فولڈر میں کوئی فائل موجود نہیں", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Folder is empty", Toast.LENGTH_SHORT).show()
                 return@MediaRowAdapter
             }
+            val clickedIndex = queueItems.indexOfFirst { it.uriString == row.uriString }.coerceAtLeast(0)
+            CastSessionManager.setQueue(queueItems, clickedIndex)
             lifecycleScope.launch {
                 val result = CastSessionManager.castItem(
                     context = this@MediaListActivity,
@@ -92,7 +97,7 @@ class MediaListActivity : AppCompatActivity() {
                 }.onFailure { err ->
                     Toast.makeText(
                         this@MediaListActivity,
-                        err.message ?: "کاسٹنگ میں مسئلہ پیش آیا",
+                        err.message ?: "Cast failed",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
