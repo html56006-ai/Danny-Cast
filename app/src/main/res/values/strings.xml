@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ڈینی کاسٹ</string>
-    <string name="brand_title">ڈینی کاسٹ ٹو ٹی وی</string>
-    <string name="btn_videos">ویڈیوز</string>
-    <string name="btn_photos">فوٹوز</string>
-    <string name="btn_audio">آڈیو</string>
-    <string name="btn_gallery">گیلری</string>
+    <string name="app_name">Danny Cast</string>
+    <string name="brand_title">Danny Cast to TV</string>
+    <string name="btn_videos">Videos</string>
+    <string name="btn_photos">Photos</string>
+    <string name="btn_audio">Audio</string>
+    <string name="btn_gallery">Gallery</string>
+    <string name="monitor_idle">No active cast signal</string>
+    <string name="btn_pause">Pause</string>
+    <string name="btn_resume">Resume</string>
+    <string name="btn_skip">Skip</string>
 </resources>
