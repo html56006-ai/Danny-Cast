@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">ڈینی کاسٹ</string>
+    <string name="brand_title">ڈینی کاسٹ ٹو ٹی وی</string>
+    <string name="btn_videos">ویڈیوز</string>
+    <string name="btn_photos">فوٹوز</string>
+    <string name="btn_audio">آڈیو</string>
+    <string name="btn_gallery">گیلری</string>
+</resources>
