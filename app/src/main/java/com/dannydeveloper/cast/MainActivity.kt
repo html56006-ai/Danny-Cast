@@ -3,10 +3,15 @@ package com.dannydeveloper.cast
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Size
+import android.widget.Button
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -19,6 +24,12 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingAction: (() -> Unit)? = null
 
+    private lateinit var ivMonitorPreview: ImageView
+    private lateinit var tvMonitorTitle: TextView
+    private lateinit var tvMonitorStatus: TextView
+    private lateinit var btnPauseResume: Button
+    private lateinit var btnSkipNext: Button
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
@@ -26,7 +37,7 @@ class MainActivity : AppCompatActivity() {
         if (allGranted) {
             pendingAction?.invoke()
         } else {
-            showToast("میڈیا تک رسائی کے لیے پرمیشن درکار ہے")
+            showToast("Media permission is required")
         }
         pendingAction = null
     }
@@ -36,6 +47,12 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         CastSessionManager.ensureServerStarted(this, lifecycleScope)
+
+        ivMonitorPreview = findViewById(R.id.ivMonitorPreview)
+        tvMonitorTitle = findViewById(R.id.tvMonitorTitle)
+        tvMonitorStatus = findViewById(R.id.tvMonitorStatus)
+        btnPauseResume = findViewById(R.id.btnPauseResume)
+        btnSkipNext = findViewById(R.id.btnSkipNext)
 
         findViewById<ImageButton>(R.id.btnCastTop).setOnClickListener {
             openDevicePicker()
@@ -56,26 +73,93 @@ class MainActivity : AppCompatActivity() {
         findViewById<LinearLayout>(R.id.cardGallery).setOnClickListener {
             runWithMediaPermission { openCategory(MediaListActivity.CATEGORY_GALLERY) }
         }
+
+        btnPauseResume.setOnClickListener {
+            lifecycleScope.launch {
+                val res = CastSessionManager.togglePauseResume()
+                res.onSuccess { paused ->
+                    btnPauseResume.text = if (paused) getString(R.string.btn_resume) else getString(R.string.btn_pause)
+                    refreshMonitorUi()
+                }.onFailure { err ->
+                    showToast(err.message ?: "Unable to toggle playback")
+                }
+            }
+        }
+
+        btnSkipNext.setOnClickListener {
+            lifecycleScope.launch {
+                val res = CastSessionManager.skipNext(this@MainActivity, lifecycleScope)
+                res.onSuccess { msg ->
+                    showToast(msg)
+                    refreshMonitorUi()
+                }.onFailure { err ->
+                    showToast(err.message ?: "Unable to skip")
+                }
+            }
+        }
+
+        refreshMonitorUi()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshMonitorUi()
+    }
+
+    private fun refreshMonitorUi() {
+        val current = CastSessionManager.currentItem
+        val tvName = CastSessionManager.selectedDevice?.name ?: "No TV selected"
+
+        if (current == null) {
+            tvMonitorTitle.text = getString(R.string.monitor_idle)
+            tvMonitorStatus.text = tvName
+            ivMonitorPreview.setImageResource(R.drawable.ic_launcher_tv)
+            btnPauseResume.text = getString(R.string.btn_pause)
+            return
+        }
+
+        tvMonitorTitle.text = current.title
+        val stateLabel = if (CastSessionManager.isPaused) "Paused" else "Casting signal active"
+        tvMonitorStatus.text = "$stateLabel • $tvName"
+        btnPauseResume.text = if (CastSessionManager.isPaused) getString(R.string.btn_resume) else getString(R.string.btn_pause)
+
+        loadPreviewThumbnail(Uri.parse(current.uriString), current.mimeType)
+    }
+
+    private fun loadPreviewThumbnail(uri: Uri, mimeType: String) {
+        try {
+            if (mimeType.startsWith("image/")) {
+                ivMonitorPreview.setImageURI(uri)
+            } else if (mimeType.startsWith("video/") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val thumb = contentResolver.loadThumbnail(uri, Size(240, 180), null)
+                ivMonitorPreview.setImageBitmap(thumb)
+            } else {
+                ivMonitorPreview.setImageResource(R.drawable.ic_launcher_tv)
+            }
+        } catch (_: Exception) {
+            ivMonitorPreview.setImageResource(R.drawable.ic_launcher_tv)
+        }
     }
 
     private fun openDevicePicker() {
-        showToast("اسمارٹ ٹی ویز تلاش کیے جا رہے ہیں...")
+        showToast("Scanning for Smart TVs...")
         lifecycleScope.launch {
             val devices = CastSessionManager.discoverDevices(this@MainActivity)
             if (devices.isEmpty()) {
-                showToast("وائی فائی پر کوئی اسمارٹ ٹی وی نہیں ملا")
+                showToast("No Smart TV found on Wi-Fi")
                 return@launch
             }
 
             val labels = devices.map { "${it.name} (${it.hostIp})" }.toTypedArray()
             AlertDialog.Builder(this@MainActivity)
-                .setTitle("اسمارٹ ٹی وی منتخب کریں")
+                .setTitle("Select Smart TV")
                 .setItems(labels) { _, which ->
                     val chosen = devices[which]
                     CastSessionManager.selectDevice(chosen)
-                    showToast("منتخب شدہ: ${chosen.name}")
+                    showToast("Selected: ${chosen.name}")
+                    refreshMonitorUi()
                 }
-                .setNegativeButton("بند کریں", null)
+                .setNegativeButton("Close", null)
                 .show()
         }
     }
