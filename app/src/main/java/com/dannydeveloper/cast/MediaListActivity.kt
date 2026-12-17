@@ -1,0 +1,114 @@
+package com.dannydeveloper.cast
+
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.launch
+
+class MediaListActivity : AppCompatActivity() {
+
+    private lateinit var mediaScanner: MediaScanner
+    private lateinit var tvTitle: TextView
+    private lateinit var recyclerView: RecyclerView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_media_list)
+
+        mediaScanner = MediaScanner(this)
+        tvTitle = findViewById(R.id.tvMediaTitle)
+        recyclerView = findViewById(R.id.rvMediaList)
+        recyclerView.layoutManager = LinearLayoutManager(this)
+
+        val category = intent.getStringExtra(EXTRA_CATEGORY) ?: CATEGORY_PHOTOS
+        loadCategory(category)
+    }
+
+    private fun loadCategory(category: String) {
+        lifecycleScope.launch {
+            when (category) {
+                CATEGORY_VIDEOS -> {
+                    tvTitle.text = getString(R.string.btn_videos)
+                    val items = mediaScanner.getAllVideos().map {
+                        RowData(it.title, it.folderName, it.uri.toString())
+                    }
+                    bindRows(items)
+                }
+                CATEGORY_PHOTOS -> {
+                    tvTitle.text = getString(R.string.btn_photos)
+                    val items = mediaScanner.getAllPhotos().map {
+                        RowData(it.title, it.folderName, it.uri.toString())
+                    }
+                    bindRows(items)
+                }
+                CATEGORY_AUDIO -> {
+                    tvTitle.text = getString(R.string.btn_audio)
+                    val items = mediaScanner.getAllAudio().map {
+                        RowData(it.title, it.folderName, it.uri.toString())
+                    }
+                    bindRows(items)
+                }
+                CATEGORY_GALLERY -> {
+                    tvTitle.text = getString(R.string.btn_gallery)
+                    val items = mediaScanner.getGalleryFolders().map { folder ->
+                        RowData(folder.name, "${folder.count} فائلیں", folder.coverUri?.toString() ?: "")
+                    }
+                    bindRows(items)
+                }
+            }
+        }
+    }
+
+    private fun bindRows(rows: List<RowData>) {
+        recyclerView.adapter = MediaRowAdapter(rows) { row ->
+            Toast.makeText(this, "منتخب شدہ: ${row.title}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private data class RowData(
+        val title: String,
+        val subtitle: String,
+        val uriString: String
+    )
+
+    private class MediaRowAdapter(
+        private val items: List<RowData>,
+        private val onClick: (RowData) -> Unit
+    ) : RecyclerView.Adapter<MediaRowAdapter.RowHolder>() {
+
+        class RowHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val tvTitle: TextView = view.findViewById(R.id.tvItemTitle)
+            val tvSubtitle: TextView = view.findViewById(R.id.tvItemSubtitle)
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RowHolder {
+            val view = LayoutInflater.from(parent.context)
+                .inflate(R.layout.item_media_row, parent, false)
+            return RowHolder(view)
+        }
+
+        override fun onBindViewHolder(holder: RowHolder, position: Int) {
+            val item = items[position]
+            holder.tvTitle.text = item.title
+            holder.tvSubtitle.text = item.subtitle
+            holder.itemView.setOnClickListener { onClick(item) }
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+
+    companion object {
+        const val EXTRA_CATEGORY = "extra_category"
+        const val CATEGORY_VIDEOS = "videos"
+        const val CATEGORY_PHOTOS = "photos"
+        const val CATEGORY_AUDIO = "audio"
+        const val CATEGORY_GALLERY = "gallery"
+    }
+}
