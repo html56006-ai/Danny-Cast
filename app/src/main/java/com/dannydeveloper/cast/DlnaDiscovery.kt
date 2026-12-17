@@ -68,9 +68,7 @@ class DlnaDiscovery(private val context: Context) {
                             )
                         }
                     } catch (_: SocketTimeoutException) {
-                        // باقی وقت کے لیے لوپ جاری رکھیں
                     } catch (_: Exception) {
-                        // کسی ایک ڈیوائس کا رسپانس خراب ہو تو باقی تلاش جاری رہے
                     }
                 }
             }
