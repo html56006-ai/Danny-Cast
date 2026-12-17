@@ -18,7 +18,7 @@ class DlnaCastController {
         try {
             val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
                 ?: return@withContext Result.failure(
-                    IllegalStateException("ٹی وی پر AVTransport کنٹرول پاتھ نہیں ملا")
+                    IllegalStateException("AVTransport control URL not found")
                 )
 
             val escapedUrl = escapeXml(mediaUrl)
@@ -76,6 +76,49 @@ class DlnaCastController {
         }
     }
 
+    suspend fun pausePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
+                ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
+            val body = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+                    <s:Body>
+                        <u:Pause xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+                            <InstanceID>0</InstanceID>
+                        </u:Pause>
+                    </s:Body>
+                </s:Envelope>
+            """.trimIndent()
+            sendSoapAction(controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Pause\"", body)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resumePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
+                ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
+            val body = """
+                <?xml version="1.0" encoding="utf-8"?>
+                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+                    <s:Body>
+                        <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+                            <InstanceID>0</InstanceID>
+                            <Speed>1</Speed>
+                        </u:Play>
+                    </s:Body>
+                </s:Envelope>
+            """.trimIndent()
+            sendSoapAction(controlUrl, "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"", body)
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     private fun resolveAvTransportControlUrl(locationUrl: String): String? {
         return try {
             val baseUrl = URL(locationUrl)
@@ -120,7 +163,7 @@ class DlnaCastController {
             val code = connection.responseCode
             if (code !in 200..299) {
                 val errorText = connection.errorStream?.bufferedReader()?.use { it.readText() } ?: ""
-                throw IllegalStateException("ٹی وی نے HTTP $code واپس کیا: $errorText")
+                throw IllegalStateException("HTTP $code: $errorText")
             }
         } finally {
             connection.disconnect()
