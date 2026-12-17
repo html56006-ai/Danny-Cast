@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- ہلکا ڈارک بیک گراؤنڈ تاکہ سفید/ڈارک ٹی وی لوگو ہر لانچر میں واضح رہے -->
+    <path
+        android:fillColor="#0B0F19"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- اینٹینا -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,42 L34,18 L36.5,16 L55.5,39.5 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M54,42 L74,18 L71.5,16 L52.5,39.5 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M35.2,17m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M72.8,17m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+
+    <!-- اینٹینا بیس -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M45,42 C45,36.5 63,36.5 63,42 Z" />
+
+    <!-- ٹی وی باڈی -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M24,42 L84,42 C88.4,42 92,45.6 92,50 L92,82 C92,86.4 88.4,90 84,90 L24,90 C19.6,90 16,86.4 16,82 L16,50 C16,45.6 19.6,42 24,42 Z" />
+
+    <!-- ٹی وی اسکرین -->
+    <path
+        android:fillColor="#0B0F19"
+        android:pathData="M24,49 L65,49 C67.2,49 69,50.8 69,53 L69,79 C69,81.2 67.2,83 65,83 L24,83 C21.8,83 20,81.2 20,79 L20,53 C20,50.8 21.8,49 24,49 Z" />
+
+    <!-- دائیں جانب تین بٹن -->
+    <path
+        android:fillColor="#0B0F19"
+        android:pathData="M80.5,53m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#0B0F19"
+        android:pathData="M80.5,66m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#0B0F19"
+        android:pathData="M80.5,79m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+
+    <!-- نیچے دو اسٹینڈ ٹانگیں -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M23,90 L32,90 L27,98 L21,98 Z" />
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M76,90 L85,90 L87,98 L81,98 Z" />
+</vector>
