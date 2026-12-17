@@ -48,7 +48,6 @@ class LocalMediaServer(
                     launch(Dispatchers.IO) { handleClient(client) }
                 }
             } catch (_: Exception) {
-                // ساکٹ بند ہونے پر محفوظ خروج
             }
         }
     }
@@ -70,7 +69,6 @@ class LocalMediaServer(
 
             var line: String?
             while (!reader.readLine().also { line = it }.isNullOrEmpty()) {
-                // ہیڈرز پڑھ کر مکمل کیے
             }
 
             val uri = currentUri ?: run {
