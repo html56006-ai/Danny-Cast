@@ -1,0 +1,11 @@
+<resources>
+    <color name="bg_dark">#0B0F19</color>
+    <color name="surface_dark_blue">#131D33</color>
+    <color name="text_light">#F8FAFC</color>
+
+    <!-- چار بٹنز کے شوخ اور واضح رنگ -->
+    <color name="btn_red">#EF4444</color>
+    <color name="btn_sky_blue">#0EA5E9</color>
+    <color name="btn_green">#10B981</color>
+    <color name="btn_yellow">#FACC15</color>
+</resources>
