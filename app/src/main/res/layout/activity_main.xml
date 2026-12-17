@@ -31,7 +31,6 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <!-- کمپیکٹ چار بٹنز -->
     <GridLayout
         android:id="@+id/mediaGrid"
         android:layout_width="0dp"
@@ -161,7 +160,6 @@
 
     </GridLayout>
 
-    <!-- نیچے لائیو Cast Monitor -->
     <LinearLayout
         android:id="@+id/castMonitorCard"
         android:layout_width="0dp"
