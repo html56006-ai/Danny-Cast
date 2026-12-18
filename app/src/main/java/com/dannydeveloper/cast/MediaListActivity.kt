@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -18,6 +19,9 @@ class MediaListActivity : AppCompatActivity() {
     private lateinit var tvTitle: TextView
     private lateinit var recyclerView: RecyclerView
 
+    private var galleryFolders: List<GalleryFolder> = emptyList()
+    private var isInsideGalleryFolder: Boolean = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_media_list)
@@ -28,11 +32,23 @@ class MediaListActivity : AppCompatActivity() {
         recyclerView = findViewById(R.id.rvMediaList)
         recyclerView.layoutManager = LinearLayoutManager(this)
 
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isInsideGalleryFolder) {
+                    showGalleryFolders()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                }
+            }
+        })
+
         val category = intent.getStringExtra(EXTRA_CATEGORY) ?: CATEGORY_PHOTOS
         loadCategory(category)
     }
 
     private fun loadCategory(category: String) {
+        isInsideGalleryFolder = false
         lifecycleScope.launch {
             when (category) {
                 CATEGORY_VIDEOS -> {
@@ -40,46 +56,64 @@ class MediaListActivity : AppCompatActivity() {
                     val items = mediaScanner.getAllVideos().map {
                         RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "video/mp4")
                     }
-                    bindRows(items)
+                    bindMediaRows(items)
                 }
                 CATEGORY_PHOTOS -> {
                     tvTitle.text = getString(R.string.btn_photos)
                     val items = mediaScanner.getAllPhotos().map {
                         RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "image/jpeg")
                     }
-                    bindRows(items)
+                    bindMediaRows(items)
                 }
                 CATEGORY_AUDIO -> {
                     tvTitle.text = getString(R.string.btn_audio)
                     val items = mediaScanner.getAllAudio().map {
                         RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "audio/mpeg")
                     }
-                    bindRows(items)
+                    bindMediaRows(items)
                 }
                 CATEGORY_GALLERY -> {
-                    tvTitle.text = getString(R.string.btn_gallery)
-                    val items = mediaScanner.getGalleryFolders().map { folder ->
-                        val first = folder.items.firstOrNull()
-                        RowData(
-                            folder.name,
-                            "${folder.count} items",
-                            first?.uri?.toString() ?: "",
-                            first?.mimeType ?: "image/jpeg"
-                        )
-                    }
-                    bindRows(items)
+                    galleryFolders = mediaScanner.getGalleryFolders()
+                    showGalleryFolders()
                 }
             }
         }
     }
 
-    private fun bindRows(rows: List<RowData>) {
+    private fun showGalleryFolders() {
+        isInsideGalleryFolder = false
+        tvTitle.text = getString(R.string.btn_gallery)
+        val folderRows = galleryFolders.mapIndexed { index, folder ->
+            RowData(
+                title = folder.name,
+                subtitle = "${folder.count} items",
+                uriString = "",
+                mimeType = "folder",
+                folderIndex = index
+            )
+        }
+        recyclerView.adapter = MediaRowAdapter(folderRows) { row ->
+            val folder = galleryFolders.getOrNull(row.folderIndex) ?: return@MediaRowAdapter
+            openGalleryFolder(folder)
+        }
+    }
+
+    private fun openGalleryFolder(folder: GalleryFolder) {
+        isInsideGalleryFolder = true
+        tvTitle.text = folder.name
+        val items = folder.items.map {
+            RowData(it.title, it.folderName, it.uri.toString(), it.mimeType ?: "image/jpeg")
+        }
+        bindMediaRows(items)
+    }
+
+    private fun bindMediaRows(rows: List<RowData>) {
         val queueItems = rows.filter { it.uriString.isNotBlank() }.map {
             CastQueueItem(it.title, it.uriString, it.mimeType)
         }
         recyclerView.adapter = MediaRowAdapter(rows) { row ->
             if (row.uriString.isBlank()) {
-                Toast.makeText(this, "Folder is empty", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "No media in folder", Toast.LENGTH_SHORT).show()
                 return@MediaRowAdapter
             }
             val clickedIndex = queueItems.indexOfFirst { it.uriString == row.uriString }.coerceAtLeast(0)
@@ -109,7 +143,8 @@ class MediaListActivity : AppCompatActivity() {
         val title: String,
         val subtitle: String,
         val uriString: String,
-        val mimeType: String
+        val mimeType: String,
+        val folderIndex: Int = -1
     )
 
     private class MediaRowAdapter(
