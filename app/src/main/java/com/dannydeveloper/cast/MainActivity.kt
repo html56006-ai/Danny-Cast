@@ -91,12 +91,12 @@ class MainActivity : AppCompatActivity() {
 
         btnSkipNext.setOnClickListener {
             lifecycleScope.launch {
-                val res = CastSessionManager.skipNext(this@MainActivity, lifecycleScope)
+                val res = CastSessionManager.skipForward10Seconds()
                 res.onSuccess { msg ->
                     showToast(msg)
                     refreshMonitorUi()
                 }.onFailure { err ->
-                    showToast(err.message ?: "Unable to skip")
+                    showToast(err.message ?: "Unable to skip +10s")
                 }
             }
         }
