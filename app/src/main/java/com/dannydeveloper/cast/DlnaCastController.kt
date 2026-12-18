@@ -15,19 +15,31 @@ class DlnaCastController {
         title: String,
         mimeType: String?
     ): Result<String> = withContext(Dispatchers.IO) {
-        val controlUrl = resolveAvTransportControlUrl(device)
+        val controlUrl = device.avTransportUrl ?: resolveAvTransportControlUrl(device)
         if (controlUrl != null) {
             return@withContext try {
                 val escapedUrl = escapeXml(mediaUrl)
                 val escapedTitle = escapeXml(title)
-                val safeMime = escapeXml(mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4")
+                val safeMime = (mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4").lowercase(Locale.US)
+                val dlnaFlags = when {
+                    safeMime.startsWith("image/") -> "DLNA.ORG_PN=JPEG_LRG;DLNA.ORG_OP=01;DLNA.ORG_FLAGS=00900000000000000000000000000000"
+                    safeMime.startsWith("audio/") -> "DLNA.ORG_PN=MP3;DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                    else -> "DLNA.ORG_OP=01;DLNA.ORG_CI=0;DLNA.ORG_FLAGS=01700000000000000000000000000000"
+                }
+
+                val upnpClass = when {
+                    safeMime.startsWith("image/") -> "object.item.imageItem.photo"
+                    safeMime.startsWith("audio/") -> "object.item.audioItem.musicTrack"
+                    else -> "object.item.videoItem.movie"
+                }
 
                 val metadata = "&lt;DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
                     "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
                     "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"&gt;" +
                     "&lt;item id=\"0\" parentID=\"-1\" restricted=\"1\"&gt;" +
                     "&lt;dc:title&gt;$escapedTitle&lt;/dc:title&gt;" +
-                    "&lt;res protocolInfo=\"http-get:*:$safeMime:*\"&gt;$escapedUrl&lt;/res&gt;" +
+                    "&lt;upnp:class&gt;$upnpClass&lt;/upnp:class&gt;" +
+                    "&lt;res protocolInfo=\"http-get:*:${escapeXml(safeMime)}:$dlnaFlags\"&gt;$escapedUrl&lt;/res&gt;" +
                     "&lt;/item&gt;&lt;/DIDL-Lite&gt;"
 
                 val setUriBody = """
@@ -67,45 +79,22 @@ class DlnaCastController {
                     xmlBody = playBody
                 )
 
-                Result.success("DLNA/AVTransport")
+                Result.success("DLNA")
             } catch (e: Exception) {
-                tryDialFallback(device) ?: Result.failure(e)
+                Result.failure(e)
             }
         }
 
-        // Fallback: اگر AVTransport نہ ہو تو DIAL wake/launch آزمائیں
-        tryDialFallback(device) ?: Result.failure(
+        Result.failure(
             IllegalStateException(
-                "${device.name} (${device.protocol.label}) does not expose DLNA AVTransport. Use system Cast/Mirror or TV media app."
+                "${device.name} (${device.protocol.label}) does not expose DLNA AVTransport. Select a [TV] DLNA device or use System Cast."
             )
         )
     }
 
-    private fun tryDialFallback(device: CastDevice): Result<String>? {
-        val dialBase = device.dialAppUrl?.trimEnd('/') ?: return null
-        return try {
-            val url = URL("$dialBase/YouTube")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 2000
-                readTimeout = 2000
-                doOutput = true
-            }
-            val code = conn.responseCode
-            conn.disconnect()
-            if (code in 200..299 || code == 201) {
-                Result.success("DIAL/TV")
-            } else {
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     suspend fun pausePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val controlUrl = resolveAvTransportControlUrl(device)
+            val controlUrl = device.avTransportUrl ?: resolveAvTransportControlUrl(device)
                 ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
             val body = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -126,7 +115,7 @@ class DlnaCastController {
 
     suspend fun resumePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val controlUrl = resolveAvTransportControlUrl(device)
+            val controlUrl = device.avTransportUrl ?: resolveAvTransportControlUrl(device)
                 ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
             val body = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -172,19 +161,10 @@ class DlnaCastController {
                         ?.getOrNull(1)
                         ?.trim()
                 }
-                ?: Regex("<controlURL[^>]*>([^<]*AVTransport[^<]*)</controlURL>", RegexOption.IGNORE_CASE)
-                    .find(xml)
-                    ?.groupValues
-                    ?.getOrNull(1)
-                    ?.trim()
 
-            if (rawControlUrl.isNullOrBlank()) {
-                return null
-            }
+            if (rawControlUrl.isNullOrBlank()) return null
 
-            if (rawControlUrl.lowercase(Locale.US).startsWith("http://") ||
-                rawControlUrl.lowercase(Locale.US).startsWith("https://")
-            ) {
+            if (rawControlUrl.startsWith("http://", true) || rawControlUrl.startsWith("https://", true)) {
                 rawControlUrl
             } else {
                 URL(baseUrl, rawControlUrl).toString()
@@ -199,8 +179,8 @@ class DlnaCastController {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 4500
-            readTimeout = 4500
+            connectTimeout = 5000
+            readTimeout = 5000
             setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
             setRequestProperty("SOAPACTION", soapAction)
         }
