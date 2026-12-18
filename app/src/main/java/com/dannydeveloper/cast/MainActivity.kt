@@ -18,6 +18,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.media.MediaControlIntent
+import androidx.mediarouter.media.MediaRouteSelector
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -108,11 +111,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshMonitorUi() {
         val current = CastSessionManager.currentItem
-        val tvName = CastSessionManager.selectedDevice?.name ?: "No TV selected"
+        val device = CastSessionManager.selectedDevice
+        val tvLabel = if (device != null) "${device.name} [${device.protocol.label}]" else "No TV selected"
 
         if (current == null) {
             tvMonitorTitle.text = getString(R.string.monitor_idle)
-            tvMonitorStatus.text = tvName
+            tvMonitorStatus.text = tvLabel
             ivMonitorPreview.setImageResource(R.drawable.ic_launcher_tv)
             btnPauseResume.text = getString(R.string.btn_pause)
             return
@@ -120,7 +124,7 @@ class MainActivity : AppCompatActivity() {
 
         tvMonitorTitle.text = current.title
         val stateLabel = if (CastSessionManager.isPaused) "Paused" else "Casting signal active"
-        tvMonitorStatus.text = "$stateLabel • $tvName"
+        tvMonitorStatus.text = "$stateLabel • $tvLabel"
         btnPauseResume.text = if (CastSessionManager.isPaused) getString(R.string.btn_resume) else getString(R.string.btn_pause)
 
         loadPreviewThumbnail(Uri.parse(current.uriString), current.mimeType)
@@ -142,25 +146,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openDevicePicker() {
-        showToast("Scanning for Smart TVs...")
+        showToast("Scanning DLNA, Google Cast, DIAL & UPnP...")
         lifecycleScope.launch {
             val devices = CastSessionManager.discoverDevices(this@MainActivity)
-            if (devices.isEmpty()) {
-                showToast("No Smart TV found on Wi-Fi")
-                return@launch
-            }
+            val labels = devices.map { "${it.name} • ${it.protocol.label} (${it.hostIp})" }.toMutableList()
+            labels.add("System Cast / MediaRouter Chooser")
 
-            val labels = devices.map { "${it.name} • ${it.protocol} (${it.hostIp})" }.toTypedArray()
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Select Smart TV")
-                .setItems(labels) { _, which ->
-                    val chosen = devices[which]
-                    CastSessionManager.selectDevice(chosen)
-                    showToast("Selected: ${chosen.name}")
-                    refreshMonitorUi()
+                .setItems(labels.toTypedArray()) { _, which ->
+                    if (which == devices.size) {
+                        openMediaRouterChooser()
+                    } else {
+                        val chosen = devices[which]
+                        CastSessionManager.selectDevice(chosen)
+                        showToast("Selected: ${chosen.name} (${chosen.protocol.label})")
+                        refreshMonitorUi()
+                    }
                 }
                 .setNegativeButton("Close", null)
                 .show()
+        }
+    }
+
+    private fun openMediaRouterChooser() {
+        try {
+            val selector = MediaRouteSelector.Builder()
+                .addControlCategory(MediaControlIntent.CATEGORY_REMOTE_PLAYBACK)
+                .addControlCategory(MediaControlIntent.CATEGORY_LIVE_VIDEO)
+                .build()
+            val dialog = MediaRouteChooserDialog(this)
+            dialog.routeSelector = selector
+            dialog.show()
+        } catch (_: Exception) {
+            showToast("System Cast dialog unavailable on this device")
         }
     }
 
