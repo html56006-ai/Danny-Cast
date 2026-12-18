@@ -14,67 +14,92 @@ class DlnaCastController {
         mediaUrl: String,
         title: String,
         mimeType: String?
-    ): Result<Unit> = withContext(Dispatchers.IO) {
-        try {
-            val controlUrl = resolveAvTransportControlUrl(device)
-                ?: return@withContext Result.failure(
-                    IllegalStateException(
-                        "${device.name} does not expose DLNA AVTransport control (common on some Samsung/Cast TVs)"
-                    )
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val controlUrl = resolveAvTransportControlUrl(device)
+        if (controlUrl != null) {
+            return@withContext try {
+                val escapedUrl = escapeXml(mediaUrl)
+                val escapedTitle = escapeXml(title)
+                val safeMime = escapeXml(mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4")
+
+                val metadata = "&lt;DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+                    "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
+                    "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"&gt;" +
+                    "&lt;item id=\"0\" parentID=\"-1\" restricted=\"1\"&gt;" +
+                    "&lt;dc:title&gt;$escapedTitle&lt;/dc:title&gt;" +
+                    "&lt;res protocolInfo=\"http-get:*:$safeMime:*\"&gt;$escapedUrl&lt;/res&gt;" +
+                    "&lt;/item&gt;&lt;/DIDL-Lite&gt;"
+
+                val setUriBody = """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+                        <s:Body>
+                            <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+                                <InstanceID>0</InstanceID>
+                                <CurrentURI>$escapedUrl</CurrentURI>
+                                <CurrentURIMetaData>$metadata</CurrentURIMetaData>
+                            </u:SetAVTransportURI>
+                        </s:Body>
+                    </s:Envelope>
+                """.trimIndent()
+
+                sendSoapAction(
+                    controlUrl = controlUrl,
+                    soapAction = "\"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI\"",
+                    xmlBody = setUriBody
                 )
 
-            val escapedUrl = escapeXml(mediaUrl)
-            val escapedTitle = escapeXml(title)
-            val safeMime = escapeXml(mimeType?.takeIf { it.isNotBlank() } ?: "video/mp4")
+                val playBody = """
+                    <?xml version="1.0" encoding="utf-8"?>
+                    <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
+                        <s:Body>
+                            <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
+                                <InstanceID>0</InstanceID>
+                                <Speed>1</Speed>
+                            </u:Play>
+                        </s:Body>
+                    </s:Envelope>
+                """.trimIndent()
 
-            val metadata = "&lt;DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
-                "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +
-                "xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"&gt;" +
-                "&lt;item id=\"0\" parentID=\"-1\" restricted=\"1\"&gt;" +
-                "&lt;dc:title&gt;$escapedTitle&lt;/dc:title&gt;" +
-                "&lt;res protocolInfo=\"http-get:*:$safeMime:*\"&gt;$escapedUrl&lt;/res&gt;" +
-                "&lt;/item&gt;&lt;/DIDL-Lite&gt;"
+                sendSoapAction(
+                    controlUrl = controlUrl,
+                    soapAction = "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"",
+                    xmlBody = playBody
+                )
 
-            val setUriBody = """
-                <?xml version="1.0" encoding="utf-8"?>
-                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-                    <s:Body>
-                        <u:SetAVTransportURI xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
-                            <InstanceID>0</InstanceID>
-                            <CurrentURI>$escapedUrl</CurrentURI>
-                            <CurrentURIMetaData>$metadata</CurrentURIMetaData>
-                        </u:SetAVTransportURI>
-                    </s:Body>
-                </s:Envelope>
-            """.trimIndent()
+                Result.success("DLNA/AVTransport")
+            } catch (e: Exception) {
+                tryDialFallback(device) ?: Result.failure(e)
+            }
+        }
 
-            sendSoapAction(
-                controlUrl = controlUrl,
-                soapAction = "\"urn:schemas-upnp-org:service:AVTransport:1#SetAVTransportURI\"",
-                xmlBody = setUriBody
+        // Fallback: اگر AVTransport نہ ہو تو DIAL wake/launch آزمائیں
+        tryDialFallback(device) ?: Result.failure(
+            IllegalStateException(
+                "${device.name} (${device.protocol.label}) does not expose DLNA AVTransport. Use system Cast/Mirror or TV media app."
             )
+        )
+    }
 
-            val playBody = """
-                <?xml version="1.0" encoding="utf-8"?>
-                <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
-                    <s:Body>
-                        <u:Play xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">
-                            <InstanceID>0</InstanceID>
-                            <Speed>1</Speed>
-                        </u:Play>
-                    </s:Body>
-                </s:Envelope>
-            """.trimIndent()
-
-            sendSoapAction(
-                controlUrl = controlUrl,
-                soapAction = "\"urn:schemas-upnp-org:service:AVTransport:1#Play\"",
-                xmlBody = playBody
-            )
-
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+    private fun tryDialFallback(device: CastDevice): Result<String>? {
+        val dialBase = device.dialAppUrl?.trimEnd('/') ?: return null
+        return try {
+            val url = URL("$dialBase/YouTube")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 2000
+                readTimeout = 2000
+                doOutput = true
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            if (code in 200..299 || code == 201) {
+                Result.success("DIAL/TV")
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -125,8 +150,8 @@ class DlnaCastController {
         return try {
             val baseUrl = URL(device.locationUrl)
             val conn = (baseUrl.openConnection() as HttpURLConnection).apply {
-                connectTimeout = 2500
-                readTimeout = 3000
+                connectTimeout = 2000
+                readTimeout = 2500
                 instanceFollowRedirects = true
             }
             val xml = conn.inputStream.bufferedReader().use { it.readText() }
@@ -174,8 +199,8 @@ class DlnaCastController {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 5000
-            readTimeout = 5000
+            connectTimeout = 4500
+            readTimeout = 4500
             setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
             setRequestProperty("SOAPACTION", soapAction)
         }
