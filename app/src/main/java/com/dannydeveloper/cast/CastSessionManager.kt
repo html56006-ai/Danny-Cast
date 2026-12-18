@@ -41,7 +41,7 @@ object CastSessionManager {
         selectedDevice = device
     }
 
-    suspend fun discoverDevices(context: Context, timeoutMs: Int = 3000): List<CastDevice> {
+    suspend fun discoverDevices(context: Context, timeoutMs: Int = 3500): List<CastDevice> {
         return DlnaDiscovery(context.applicationContext).discoverDevices(timeoutMs)
     }
 
@@ -78,7 +78,8 @@ object CastSessionManager {
         return if (castResult.isSuccess) {
             currentItem = CastQueueItem(title, uriString, safeMime)
             isPaused = false
-            Result.success("Casting to ${device.name}")
+            val route = castResult.getOrNull() ?: device.protocol.label
+            Result.success("Casting to ${device.name} ($route)")
         } else {
             Result.failure(castResult.exceptionOrNull() ?: IllegalStateException("Cast failed"))
         }
