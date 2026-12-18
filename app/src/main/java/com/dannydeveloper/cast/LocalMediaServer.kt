@@ -28,9 +28,13 @@ class LocalMediaServer(
     @Volatile
     private var currentMimeType: String = "video/mp4"
 
+    @Volatile
+    private var currentFileSize: Long = -1L
+
     fun updateMedia(uri: Uri, mimeType: String?) {
         currentUri = uri
         currentMimeType = mimeType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+        currentFileSize = queryFileSize(uri)
     }
 
     fun getStreamUrl(): String? {
@@ -42,7 +46,7 @@ class LocalMediaServer(
         if (serverJob?.isActive == true) return
         serverJob = scope.launch(Dispatchers.IO) {
             try {
-                serverSocket = ServerSocket(port)
+                serverSocket = ServerSocket(port).apply { reuseAddress = true }
                 while (isActive) {
                     val client = serverSocket?.accept() ?: break
                     launch(Dispatchers.IO) { handleClient(client) }
@@ -65,14 +69,41 @@ class LocalMediaServer(
         client.use { socket ->
             val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
             val firstLine = reader.readLine() ?: return
-            if (!firstLine.startsWith("GET")) return
+            val isHead = firstLine.startsWith("HEAD")
+            val isGet = firstLine.startsWith("GET")
+            if (!isHead && !isGet) return
+
+            var rangeStart = 0L
+            var hasRange = false
 
             var line: String?
             while (!reader.readLine().also { line = it }.isNullOrEmpty()) {
+                val h = line ?: continue
+                if (h.lowercase(Locale.US).startsWith("range: bytes=")) {
+                    val rangePart = h.substringAfter("bytes=").substringBefore("-").trim()
+                    rangeStart = rangePart.toLongOrNull() ?: 0L
+                    hasRange = true
+                }
             }
 
             val uri = currentUri ?: run {
                 sendNotFound(socket)
+                return
+            }
+
+            val totalSize = if (currentFileSize > 0L) currentFileSize else queryFileSize(uri)
+            val out = BufferedOutputStream(socket.getOutputStream())
+
+            if (isHead) {
+                val lenHeader = if (totalSize > 0L) "Content-Length: $totalSize\r\n" else ""
+                val headers = "HTTP/1.1 200 OK\r\n" +
+                    "Content-Type: $currentMimeType\r\n" +
+                    "Accept-Ranges: bytes\r\n" +
+                    "transferMode.DLNA.ORG: Streaming\r\n" +
+                    lenHeader +
+                    "Connection: close\r\n\r\n"
+                out.write(headers.toByteArray(Charsets.UTF_8))
+                out.flush()
                 return
             }
 
@@ -82,19 +113,47 @@ class LocalMediaServer(
             }
 
             inputStream.use { input ->
-                val out = BufferedOutputStream(socket.getOutputStream())
-                val headers = "HTTP/1.1 200 OK\r\n" +
-                    "Content-Type: $currentMimeType\r\n" +
-                    "Connection: close\r\n\r\n"
+                if (hasRange && rangeStart > 0L) {
+                    input.skip(rangeStart)
+                }
+
+                val headers = if (hasRange && totalSize > 0L) {
+                    val end = totalSize - 1
+                    val contentLen = totalSize - rangeStart
+                    "HTTP/1.1 206 Partial Content\r\n" +
+                        "Content-Type: $currentMimeType\r\n" +
+                        "Accept-Ranges: bytes\r\n" +
+                        "Content-Range: bytes $rangeStart-$end/$totalSize\r\n" +
+                        "Content-Length: $contentLen\r\n" +
+                        "transferMode.DLNA.ORG: Streaming\r\n" +
+                        "Connection: close\r\n\r\n"
+                } else {
+                    val lenHeader = if (totalSize > 0L) "Content-Length: $totalSize\r\n" else ""
+                    "HTTP/1.1 200 OK\r\n" +
+                        "Content-Type: $currentMimeType\r\n" +
+                        "Accept-Ranges: bytes\r\n" +
+                        "transferMode.DLNA.ORG: Streaming\r\n" +
+                        lenHeader +
+                        "Connection: close\r\n\r\n"
+                }
+
                 out.write(headers.toByteArray(Charsets.UTF_8))
 
-                val buffer = ByteArray(16 * 1024)
+                val buffer = ByteArray(32 * 1024)
                 var bytesRead: Int
                 while (input.read(buffer).also { bytesRead = it } != -1) {
                     out.write(buffer, 0, bytesRead)
                 }
                 out.flush()
             }
+        }
+    }
+
+    private fun queryFileSize(uri: Uri): Long {
+        return try {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        } catch (_: Exception) {
+            -1L
         }
     }
 
