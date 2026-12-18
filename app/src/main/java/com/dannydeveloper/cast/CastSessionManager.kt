@@ -107,13 +107,9 @@ object CastSessionManager {
         }
     }
 
-    suspend fun skipNext(context: Context, scope: CoroutineScope): Result<String> {
-        if (queue.isEmpty()) {
-            return Result.failure(IllegalStateException("No next media in queue"))
-        }
-        val nextIndex = (currentIndex + 1) % queue.size
-        currentIndex = nextIndex
-        val nextItem = queue[nextIndex]
-        return castItem(context, scope, nextItem.title, nextItem.uriString, nextItem.mimeType)
+    suspend fun skipForward10Seconds(): Result<String> {
+        val device = selectedDevice
+            ?: return Result.failure(IllegalStateException("No TV connected"))
+        return castController.seekForwardSeconds(device, 10)
     }
 }
