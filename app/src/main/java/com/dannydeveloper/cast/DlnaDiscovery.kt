@@ -16,7 +16,7 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 enum class CastProtocol(val label: String, val priority: Int) {
-    DLNA("DLNA/AVTransport", 4),
+    DLNA("DLNA", 4),
     GOOGLE_CAST("Google Cast", 3),
     DIAL_TV("DIAL/TV", 2),
     UPNP("UPnP", 1)
@@ -27,7 +27,8 @@ data class CastDevice(
     val locationUrl: String,
     val hostIp: String,
     val protocol: CastProtocol = CastProtocol.UPNP,
-    val dialAppUrl: String? = null
+    val dialAppUrl: String? = null,
+    val avTransportUrl: String? = null
 )
 
 class DlnaDiscovery(private val context: Context) {
@@ -36,24 +37,21 @@ class DlnaDiscovery(private val context: Context) {
         const val SSDP_ADDRESS = "239.255.255.250"
         const val SSDP_PORT = 1900
         val SEARCH_TARGETS = listOf(
+            "urn:schemas-upnp-org:service:AVTransport:1",
             "urn:schemas-upnp-org:device:MediaRenderer:1",
             "upnp:rootdevice",
             "urn:dial-multiscreen-org:service:dial:1"
         )
-        val MDSA_TYPES = listOf(
+        val MDNS_TYPES = listOf(
             "_googlecast._tcp.",
-            "_androidtvremote2._tcp.",
-            "_companion-link._tcp."
+            "_androidtvremote2._tcp."
         )
     }
 
-    suspend fun discoverDevices(timeoutMs: Int = 3500): List<CastDevice> = withContext(Dispatchers.IO) {
+    suspend fun discoverDevices(timeoutMs: Int = 4000): List<CastDevice> = withContext(Dispatchers.IO) {
         val devicesByKey = ConcurrentHashMap<String, CastDevice>()
 
-        // 1) mDNS / NSD (Google TV, Android TV, Cast receivers)
         discoverViaNsd(devicesByKey, timeoutMs = 1500)
-
-        // 2) SSDP (DLNA AVTransport, DIAL, UPnP)
         discoverViaSsdp(devicesByKey, timeoutMs = timeoutMs)
 
         devicesByKey.values.sortedWith(
@@ -67,7 +65,7 @@ class DlnaDiscovery(private val context: Context) {
 
         val listeners = mutableListOf<NsdManager.DiscoveryListener>()
 
-        for (serviceType in MDSA_TYPES) {
+        for (serviceType in MDNS_TYPES) {
             val listener = object : NsdManager.DiscoveryListener {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onDiscoveryStopped(serviceType: String) {}
@@ -85,7 +83,7 @@ class DlnaDiscovery(private val context: Context) {
                                 CastProtocol.UPNP
                             }
                             val name = info.serviceName?.trim().takeUnless { it.isNullOrEmpty() }
-                                ?: "Cast TV ($host)"
+                                ?: "[TV] Cast ($host)"
                             val location = "http://$host:${info.port}/"
                             mergeDevice(
                                 outMap,
@@ -160,19 +158,25 @@ class DlnaDiscovery(private val context: Context) {
                             receivePacket.length,
                             Charsets.UTF_8
                         )
-                        val location = extractLocationHeader(response) ?: continue
+                        val location = extractHeader(response, "location:") ?: continue
                         val hostIp = receivePacket.address?.hostAddress ?: extractHost(location)
                         val dialUrl = extractHeader(response, "application-url:")
                         val serverHeader = extractHeader(response, "server:")
 
                         val info = fetchDeviceInfo(location)
-                        val friendlyName = info.friendlyName
+                        val baseName = info.friendlyName
                             ?: info.modelName
                             ?: cleanServerName(serverHeader)
                             ?: "Smart TV ($hostIp)"
 
+                        val displayName = if (info.avTransportUrl != null && !baseName.startsWith("[TV]")) {
+                            "[TV] $baseName"
+                        } else {
+                            baseName
+                        }
+
                         val protocol = when {
-                            info.hasAvTransport -> CastProtocol.DLNA
+                            info.avTransportUrl != null -> CastProtocol.DLNA
                             dialUrl != null || response.contains("dial", ignoreCase = true) -> CastProtocol.DIAL_TV
                             else -> CastProtocol.UPNP
                         }
@@ -180,11 +184,12 @@ class DlnaDiscovery(private val context: Context) {
                         mergeDevice(
                             outMap,
                             CastDevice(
-                                name = friendlyName,
+                                name = displayName,
                                 locationUrl = location,
                                 hostIp = hostIp,
                                 protocol = protocol,
-                                dialAppUrl = dialUrl
+                                dialAppUrl = dialUrl,
+                                avTransportUrl = info.avTransportUrl
                             )
                         )
                     } catch (_: SocketTimeoutException) {
@@ -203,9 +208,9 @@ class DlnaDiscovery(private val context: Context) {
     }
 
     private fun mergeDevice(outMap: ConcurrentHashMap<String, CastDevice>, candidate: CastDevice) {
-        val key = candidate.hostIp
+        val key = "${candidate.hostIp}_${candidate.protocol.name}"
         val existing = outMap[key]
-        if (existing == null || candidate.protocol.priority > existing.protocol.priority) {
+        if (existing == null || (existing.avTransportUrl == null && candidate.avTransportUrl != null)) {
             outMap[key] = candidate
         }
     }
@@ -226,19 +231,18 @@ class DlnaDiscovery(private val context: Context) {
             ?.takeIf { it.isNotEmpty() }
     }
 
-    private fun extractLocationHeader(response: String): String? = extractHeader(response, "location:")
-
     private data class DeviceXmlInfo(
         val friendlyName: String?,
         val modelName: String?,
-        val hasAvTransport: Boolean
+        val avTransportUrl: String?
     )
 
     private fun fetchDeviceInfo(locationUrl: String): DeviceXmlInfo {
         return try {
-            val conn = (URL(locationUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 1800
-                readTimeout = 2200
+            val baseUrl = URL(locationUrl)
+            val conn = (baseUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2000
+                readTimeout = 2500
                 instanceFollowRedirects = true
             }
             val xml = conn.inputStream.bufferedReader().use { it.readText() }
@@ -246,11 +250,34 @@ class DlnaDiscovery(private val context: Context) {
 
             val friendlyName = extractTag(xml, "friendlyName")
             val modelName = extractTag(xml, "modelName") ?: extractTag(xml, "modelDescription")
-            val hasAvTransport = xml.contains("AVTransport", ignoreCase = true)
 
-            DeviceXmlInfo(friendlyName, modelName, hasAvTransport)
+            val serviceBlocks = Regex(
+                "<service\\b[^>]*>(.*?)</service>",
+                setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
+            ).findAll(xml)
+
+            val rawControlUrl = serviceBlocks
+                .map { it.groupValues[1] }
+                .firstOrNull { it.contains("AVTransport", ignoreCase = true) }
+                ?.let { block ->
+                    Regex("<controlURL>(.*?)</controlURL>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                        .find(block)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.trim()
+                }
+
+            val avUrl = rawControlUrl?.takeIf { it.isNotEmpty() }?.let { raw ->
+                if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+                    raw
+                } else {
+                    URL(baseUrl, raw).toString()
+                }
+            }
+
+            DeviceXmlInfo(friendlyName, modelName, avUrl)
         } catch (_: Exception) {
-            DeviceXmlInfo(null, null, false)
+            DeviceXmlInfo(null, null, null)
         }
     }
 
