@@ -20,6 +20,10 @@ object CastSessionManager {
         private set
 
     @Volatile
+    var discoveredDevices: List<CastDevice> = emptyList()
+        private set
+
+    @Volatile
     var currentItem: CastQueueItem? = null
         private set
 
@@ -42,7 +46,9 @@ object CastSessionManager {
     }
 
     suspend fun discoverDevices(context: Context, timeoutMs: Int = 3500): List<CastDevice> {
-        return DlnaDiscovery(context.applicationContext).discoverDevices(timeoutMs)
+        val list = DlnaDiscovery(context.applicationContext).discoverDevices(timeoutMs)
+        discoveredDevices = list
+        return list
     }
 
     fun setQueue(items: List<CastQueueItem>, startIndex: Int) {
@@ -57,7 +63,7 @@ object CastSessionManager {
         uriString: String,
         mimeType: String?
     ): Result<String> {
-        val device = selectedDevice
+        val primary = selectedDevice
             ?: return Result.failure(IllegalStateException("Select a Smart TV from the top cast icon first"))
 
         ensureServerStarted(context, scope)
@@ -68,21 +74,34 @@ object CastSessionManager {
         val streamUrl = mediaServer?.getStreamUrl()
             ?: return Result.failure(IllegalStateException("No local Wi-Fi IP found"))
 
-        val castResult = castController.castMedia(
-            device = device,
-            mediaUrl = streamUrl,
-            title = title,
-            mimeType = safeMime
-        )
-
-        return if (castResult.isSuccess) {
-            currentItem = CastQueueItem(title, uriString, safeMime)
-            isPaused = false
-            val route = castResult.getOrNull() ?: device.protocol.label
-            Result.success("Casting to ${device.name} ($route)")
-        } else {
-            Result.failure(castResult.exceptionOrNull() ?: IllegalStateException("Cast failed"))
+        val candidates = buildList {
+            add(primary)
+            discoveredDevices
+                .filter { it.hostIp == primary.hostIp && it != primary }
+                .sortedByDescending { it.protocol.priority }
+                .forEach { add(it) }
         }
+
+        var lastError: Throwable? = null
+        for (target in candidates) {
+            val castResult = castController.castMedia(
+                device = target,
+                mediaUrl = streamUrl,
+                title = title,
+                mimeType = safeMime
+            )
+            if (castResult.isSuccess) {
+                selectedDevice = target
+                currentItem = CastQueueItem(title, uriString, safeMime)
+                isPaused = false
+                val route = castResult.getOrNull() ?: target.protocol.label
+                return Result.success("Casting to ${target.name} ($route)")
+            } else {
+                lastError = castResult.exceptionOrNull()
+            }
+        }
+
+        return Result.failure(lastError ?: IllegalStateException("Cast failed"))
     }
 
     suspend fun togglePauseResume(): Result<Boolean> {
