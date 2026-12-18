@@ -150,7 +150,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
 
-            val labels = devices.map { "${it.name} (${it.hostIp})" }.toTypedArray()
+            val labels = devices.map { "${it.name} • ${it.protocol} (${it.hostIp})" }.toTypedArray()
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("Select Smart TV")
                 .setItems(labels) { _, which ->
