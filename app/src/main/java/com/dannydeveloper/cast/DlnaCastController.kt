@@ -16,9 +16,11 @@ class DlnaCastController {
         mimeType: String?
     ): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
+            val controlUrl = resolveAvTransportControlUrl(device)
                 ?: return@withContext Result.failure(
-                    IllegalStateException("AVTransport control URL not found")
+                    IllegalStateException(
+                        "${device.name} does not expose DLNA AVTransport control (common on some Samsung/Cast TVs)"
+                    )
                 )
 
             val escapedUrl = escapeXml(mediaUrl)
@@ -78,7 +80,7 @@ class DlnaCastController {
 
     suspend fun pausePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
+            val controlUrl = resolveAvTransportControlUrl(device)
                 ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
             val body = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -99,7 +101,7 @@ class DlnaCastController {
 
     suspend fun resumePlayback(device: CastDevice): Result<Unit> = withContext(Dispatchers.IO) {
         try {
-            val controlUrl = resolveAvTransportControlUrl(device.locationUrl)
+            val controlUrl = resolveAvTransportControlUrl(device)
                 ?: return@withContext Result.failure(IllegalStateException("AVTransport control URL not found"))
             val body = """
                 <?xml version="1.0" encoding="utf-8"?>
@@ -119,17 +121,41 @@ class DlnaCastController {
         }
     }
 
-    private fun resolveAvTransportControlUrl(locationUrl: String): String? {
+    private fun resolveAvTransportControlUrl(device: CastDevice): String? {
         return try {
-            val baseUrl = URL(locationUrl)
-            val xml = baseUrl.openStream().bufferedReader().use { it.readText() }
+            val baseUrl = URL(device.locationUrl)
+            val conn = (baseUrl.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 2500
+                readTimeout = 3000
+                instanceFollowRedirects = true
+            }
+            val xml = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
 
-            val serviceBlockRegex = Regex(
-                "<service>.*?<serviceType>.*?AVTransport.*?</serviceType>.*?<controlURL>(.*?)</controlURL>.*?</service>",
+            val serviceBlocks = Regex(
+                "<service\\b[^>]*>(.*?)</service>",
                 setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE)
-            )
-            val rawControlUrl = serviceBlockRegex.find(xml)?.groupValues?.getOrNull(1)?.trim()
-                ?: return null
+            ).findAll(xml)
+
+            val rawControlUrl = serviceBlocks
+                .map { it.groupValues[1] }
+                .firstOrNull { it.contains("AVTransport", ignoreCase = true) }
+                ?.let { block ->
+                    Regex("<controlURL>(.*?)</controlURL>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
+                        .find(block)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.trim()
+                }
+                ?: Regex("<controlURL[^>]*>([^<]*AVTransport[^<]*)</controlURL>", RegexOption.IGNORE_CASE)
+                    .find(xml)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.trim()
+
+            if (rawControlUrl.isNullOrBlank()) {
+                return null
+            }
 
             if (rawControlUrl.lowercase(Locale.US).startsWith("http://") ||
                 rawControlUrl.lowercase(Locale.US).startsWith("https://")
