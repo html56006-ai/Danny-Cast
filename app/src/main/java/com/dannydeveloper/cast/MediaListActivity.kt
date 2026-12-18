@@ -1,9 +1,13 @@
 package com.dannydeveloper.cast
 
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Size
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -11,7 +15,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MediaListActivity : AppCompatActivity() {
 
@@ -87,12 +93,12 @@ class MediaListActivity : AppCompatActivity() {
             RowData(
                 title = folder.name,
                 subtitle = "${folder.count} items",
-                uriString = "",
+                uriString = folder.coverUri?.toString() ?: "",
                 mimeType = "folder",
                 folderIndex = index
             )
         }
-        recyclerView.adapter = MediaRowAdapter(folderRows) { row ->
+        recyclerView.adapter = MediaRowAdapter(folderRows, lifecycleScope) { row ->
             val folder = galleryFolders.getOrNull(row.folderIndex) ?: return@MediaRowAdapter
             openGalleryFolder(folder)
         }
@@ -111,7 +117,7 @@ class MediaListActivity : AppCompatActivity() {
         val queueItems = rows.filter { it.uriString.isNotBlank() }.map {
             CastQueueItem(it.title, it.uriString, it.mimeType)
         }
-        recyclerView.adapter = MediaRowAdapter(rows) { row ->
+        recyclerView.adapter = MediaRowAdapter(rows, lifecycleScope) { row ->
             if (row.uriString.isBlank()) {
                 Toast.makeText(this, "No media in folder", Toast.LENGTH_SHORT).show()
                 return@MediaRowAdapter
@@ -149,10 +155,12 @@ class MediaListActivity : AppCompatActivity() {
 
     private class MediaRowAdapter(
         private val items: List<RowData>,
+        private val scope: androidx.lifecycle.LifecycleCoroutineScope,
         private val onClick: (RowData) -> Unit
     ) : RecyclerView.Adapter<MediaRowAdapter.RowHolder>() {
 
         class RowHolder(view: View) : RecyclerView.ViewHolder(view) {
+            val ivThumb: ImageView = view.findViewById(R.id.ivItemThumb)
             val tvTitle: TextView = view.findViewById(R.id.tvItemTitle)
             val tvSubtitle: TextView = view.findViewById(R.id.tvItemSubtitle)
         }
@@ -168,6 +176,33 @@ class MediaListActivity : AppCompatActivity() {
             holder.tvTitle.text = item.title
             holder.tvSubtitle.text = item.subtitle
             holder.itemView.setOnClickListener { onClick(item) }
+
+            holder.ivThumb.tag = item.uriString
+            holder.ivThumb.setImageResource(R.drawable.ic_launcher_tv)
+
+            if (item.uriString.isBlank()) return
+            val context = holder.itemView.context.applicationContext
+            val uri = Uri.parse(item.uriString)
+            val mime = item.mimeType
+
+            scope.launch {
+                val bitmap = withContext(Dispatchers.IO) {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                            (mime.startsWith("image/") || mime.startsWith("video/") || mime == "folder")
+                        ) {
+                            context.contentResolver.loadThumbnail(uri, Size(160, 128), null)
+                        } else {
+                            null
+                        }
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (holder.ivThumb.tag == item.uriString && bitmap != null) {
+                    holder.ivThumb.setImageBitmap(bitmap)
+                }
+            }
         }
 
         override fun getItemCount(): Int = items.size
