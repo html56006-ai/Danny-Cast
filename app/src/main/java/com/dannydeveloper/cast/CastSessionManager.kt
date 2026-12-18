@@ -110,6 +110,11 @@ object CastSessionManager {
     suspend fun skipForward10Seconds(): Result<String> {
         val device = selectedDevice
             ?: return Result.failure(IllegalStateException("No TV connected"))
+        val active = currentItem
+            ?: return Result.failure(IllegalStateException("No video is casting"))
+        if (!active.mimeType.startsWith("video/")) {
+            return Result.failure(IllegalStateException("+10s skip works for videos only"))
+        }
         return castController.seekForwardSeconds(device, 10)
     }
 }
