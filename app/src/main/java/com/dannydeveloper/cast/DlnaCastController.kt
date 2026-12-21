@@ -17,9 +17,10 @@ class DlnaCastController {
             "/upnp/control/AVTransport1",
             "/AVTransport/ctrl",
             "/control/AVTransport",
-            "/MediaRenderer/AVTransport/Control"
+            "/MediaRenderer/AVTransport/Control",
+            "/dms/control/AVTransport"
         )
-        val PROBE_PORTS = listOf(9197, 7676, 52235, 55000, 2869, 49152, 49153)
+        val PROBE_PORTS = listOf(9197, 7676, 52235, 55000, 2869, 49152, 49153, 9080, 8001, 8002)
     }
 
     suspend fun castMedia(
@@ -31,7 +32,7 @@ class DlnaCastController {
         val controlUrl = resolveOrProbeControlUrl(device)
             ?: return@withContext Result.failure(
                 IllegalStateException(
-                    "${device.name} (${device.hostIp}) does not expose DLNA AVTransport. Check TV DLNA/UPnP or use System Cast."
+                    "${device.name} (${device.hostIp}) does not expose DLNA AVTransport. Open System Cast or enable TV DLNA."
                 )
             )
 
@@ -219,7 +220,7 @@ class DlnaCastController {
 
         val ip = device.hostIp
         for (port in PROBE_PORTS) {
-            if (!isPortOpen(ip, port, 350)) continue
+            if (!isPortOpen(ip, port, 300)) continue
             for (path in PROBE_PATHS) {
                 val candidate = "http://$ip:$port$path"
                 if (testControlEndpoint(candidate)) return candidate
@@ -297,8 +298,8 @@ class DlnaCastController {
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 4000
-            readTimeout = 4000
+            connectTimeout = 3500
+            readTimeout = 3500
             setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
             setRequestProperty("SOAPACTION", soapAction)
         }
