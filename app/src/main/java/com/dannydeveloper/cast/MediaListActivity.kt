@@ -11,8 +11,12 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
+import androidx.mediarouter.app.MediaRouteChooserDialog
+import androidx.mediarouter.media.MediaControlIntent
+import androidx.mediarouter.media.MediaRouteSelector
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.Dispatchers
@@ -135,14 +139,31 @@ class MediaListActivity : AppCompatActivity() {
                 result.onSuccess { msg ->
                     Toast.makeText(this@MediaListActivity, msg, Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    Toast.makeText(
-                        this@MediaListActivity,
-                        err.message ?: "Cast failed",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    promptSystemCastFallback(err.message ?: "Cast failed")
                 }
             }
         }
+    }
+
+    private fun promptSystemCastFallback(reason: String) {
+        AlertDialog.Builder(this)
+            .setTitle("DLNA Unavailable")
+            .setMessage("$reason\n\nWould you like to open System Cast / MediaRouter?")
+            .setPositiveButton("Open System Cast") { _, _ ->
+                try {
+                    val selector = MediaRouteSelector.Builder()
+                        .addControlCategory(MediaControlIntent.CATEGORY_REMOTE_PLAYBACK)
+                        .addControlCategory(MediaControlIntent.CATEGORY_LIVE_VIDEO)
+                        .build()
+                    val dialog = MediaRouteChooserDialog(this)
+                    dialog.routeSelector = selector
+                    dialog.show()
+                } catch (_: Exception) {
+                    Toast.makeText(this, "System Cast unavailable", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private data class RowData(
