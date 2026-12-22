@@ -28,6 +28,10 @@ object CastSessionManager {
         private set
 
     @Volatile
+    var lastStreamUrl: String? = null
+        private set
+
+    @Volatile
     var isPaused: Boolean = false
         private set
 
@@ -73,6 +77,7 @@ object CastSessionManager {
 
         val streamUrl = mediaServer?.getStreamUrl()
             ?: return Result.failure(IllegalStateException("No local Wi-Fi IP found"))
+        lastStreamUrl = streamUrl
 
         val candidates = buildList {
             add(primary)
