@@ -18,9 +18,10 @@ class DlnaCastController {
             "/AVTransport/ctrl",
             "/control/AVTransport",
             "/MediaRenderer/AVTransport/Control",
-            "/dms/control/AVTransport"
+            "/dms/control/AVTransport",
+            "/upnp/control/AVTransport"
         )
-        val PROBE_PORTS = listOf(9197, 7676, 52235, 55000, 2869, 49152, 49153, 9080, 8001, 8002)
+        val PROBE_PORTS = listOf(9197, 7676, 52235, 55000, 2869, 49152, 49153, 9080, 8001, 8002, 1400)
     }
 
     suspend fun castMedia(
@@ -32,7 +33,7 @@ class DlnaCastController {
         val controlUrl = resolveOrProbeControlUrl(device)
             ?: return@withContext Result.failure(
                 IllegalStateException(
-                    "${device.name} (${device.hostIp}) does not expose DLNA AVTransport. Open System Cast or enable TV DLNA."
+                    "${device.name} (${device.hostIp}) does not expose DLNA AVTransport. Stream URL ready: $mediaUrl"
                 )
             )
 
@@ -220,7 +221,7 @@ class DlnaCastController {
 
         val ip = device.hostIp
         for (port in PROBE_PORTS) {
-            if (!isPortOpen(ip, port, 300)) continue
+            if (!isPortOpen(ip, port, 280)) continue
             for (path in PROBE_PATHS) {
                 val candidate = "http://$ip:$port$path"
                 if (testControlEndpoint(candidate)) return candidate
