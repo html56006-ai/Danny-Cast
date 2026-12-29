@@ -1,5 +1,6 @@
 package com.dannydeveloper.cast
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -13,6 +14,7 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.LifecycleCoroutineScope
 import androidx.lifecycle.lifecycleScope
 import androidx.mediarouter.app.MediaRouteChooserDialog
 import androidx.mediarouter.media.MediaControlIntent
@@ -139,17 +141,24 @@ class MediaListActivity : AppCompatActivity() {
                 result.onSuccess { msg ->
                     Toast.makeText(this@MediaListActivity, msg, Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
-                    promptSystemCastFallback(err.message ?: "Cast failed")
+                    if (CastSessionManager.shouldShowErrorToast()) {
+                        promptSystemCastFallback(
+                            reason = err.message ?: "Cast failed",
+                            mediaUriString = row.uriString,
+                            mimeType = row.mimeType
+                        )
+                    }
                 }
             }
         }
     }
 
-    private fun promptSystemCastFallback(reason: String) {
+    private fun promptSystemCastFallback(reason: String, mediaUriString: String, mimeType: String) {
+        val streamInfo = CastSessionManager.lastStreamUrl?.let { "\nStream URL: $it" } ?: ""
         AlertDialog.Builder(this)
             .setTitle("DLNA Unavailable")
-            .setMessage("$reason\n\nWould you like to open System Cast / MediaRouter?")
-            .setPositiveButton("Open System Cast") { _, _ ->
+            .setMessage("$reason$streamInfo")
+            .setPositiveButton("System Cast") { _, _ ->
                 try {
                     val selector = MediaRouteSelector.Builder()
                         .addControlCategory(MediaControlIntent.CATEGORY_REMOTE_PLAYBACK)
@@ -160,6 +169,18 @@ class MediaListActivity : AppCompatActivity() {
                     dialog.show()
                 } catch (_: Exception) {
                     Toast.makeText(this, "System Cast unavailable", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("Share Media") { _, _ ->
+                try {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = if (mimeType == "folder") "*/*" else mimeType
+                        putExtra(Intent.EXTRA_STREAM, Uri.parse(mediaUriString))
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Send to TV / App"))
+                } catch (_: Exception) {
+                    Toast.makeText(this, "Unable to share file", Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -176,7 +197,7 @@ class MediaListActivity : AppCompatActivity() {
 
     private class MediaRowAdapter(
         private val items: List<RowData>,
-        private val scope: androidx.lifecycle.LifecycleCoroutineScope,
+        private val scope: LifecycleCoroutineScope,
         private val onClick: (RowData) -> Unit
     ) : RecyclerView.Adapter<MediaRowAdapter.RowHolder>() {
 
