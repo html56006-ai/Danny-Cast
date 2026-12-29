@@ -35,8 +35,18 @@ object CastSessionManager {
     var isPaused: Boolean = false
         private set
 
+    @Volatile
+    private var lastErrorToastAt: Long = 0L
+
     private var queue: List<CastQueueItem> = emptyList()
     private var currentIndex: Int = -1
+
+    fun shouldShowErrorToast(cooldownMs: Long = 4000L): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastErrorToastAt < cooldownMs) return false
+        lastErrorToastAt = now
+        return true
+    }
 
     fun ensureServerStarted(context: Context, scope: CoroutineScope) {
         if (mediaServer == null) {
